@@ -4,17 +4,17 @@ using System.Text;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 
-namespace COM3D2.AllRecollection.Patcher
+namespace COM3D2.RecollectionUnlock.Patcher
 {
-    public static class AllRecollectionPatcher
+    public static class RecollectionUnlockPatcher
     {
         public static readonly string[] TargetAssemblyNames = { "Assembly-CSharp.dll" };
 
         public static void Patch(AssemblyDefinition assembly)
         {
             string logPath = Path.Combine(
-                Path.GetDirectoryName(typeof(AllRecollectionPatcher).Assembly.Location),
-                "AllRecollection.log");
+                Path.GetDirectoryName(typeof(RecollectionUnlockPatcher).Assembly.Location),
+                "RecollectionUnlock.log");
 
             StringBuilder log = new StringBuilder();
             try
@@ -33,11 +33,11 @@ namespace COM3D2.AllRecollection.Patcher
                 PatchYotogiSkillDataMethod(assembly, "IsExecPersonal", log);
                 // 夜伽: メイドステータス制限 → true
                 PatchYotogiSkillDataMethod(assembly, "IsExecMaid", log);
-                log.AppendLine("[AllRecollection] 全パッチ完了");
+                log.AppendLine("[RecollectionUnlock] 全パッチ完了");
             }
             catch (Exception e)
             {
-                log.AppendLine("[AllRecollection] 失敗: " + e);
+                log.AppendLine("[RecollectionUnlock] 失敗: " + e);
             }
             File.WriteAllText(logPath, log.ToString());
         }
@@ -50,7 +50,7 @@ namespace COM3D2.AllRecollection.Patcher
             MethodDefinition method = FindMethod(type, methodName);
             if (method == null) throw new Exception(typeName + "::" + methodName + " not found");
             ReturnTrue(method);
-            log.AppendLine("[AllRecollection] patched: " + typeName + "::" + methodName);
+            log.AppendLine("[RecollectionUnlock] patched: " + typeName + "::" + methodName);
         }
 
         // Yotogis.Skill/Data のメソッドを return true にパッチ
@@ -65,7 +65,7 @@ namespace COM3D2.AllRecollection.Patcher
             MethodDefinition method = FindMethod(dataType, methodName);
             if (method == null) throw new Exception("Yotogis.Skill/Data::" + methodName + " not found");
             ReturnTrue(method);
-            log.AppendLine("[AllRecollection] patched: Yotogis.Skill/Data::" + methodName);
+            log.AppendLine("[RecollectionUnlock] patched: Yotogis.Skill/Data::" + methodName);
         }
 
         // PrivateMaidMode.DataBase/BG/Event.IsFinishedReadingFile → true
@@ -84,7 +84,7 @@ namespace COM3D2.AllRecollection.Patcher
             MethodDefinition method = FindMethod(ev, "IsFinishedReadingFile");
             if (method == null) throw new Exception("IsFinishedReadingFile not found");
             ReturnTrue(method);
-            log.AppendLine("[AllRecollection] patched: DataBase/BG/Event::IsFinishedReadingFile");
+            log.AppendLine("[RecollectionUnlock] patched: DataBase/BG/Event::IsFinishedReadingFile");
         }
 
         // FreeSkillSelect.CreateButtonData:
@@ -202,7 +202,7 @@ namespace COM3D2.AllRecollection.Patcher
             for (int j = 0; j < 5; j++)
                 il.Remove(instrs[idx + 8]);
 
-            log.AppendLine("[AllRecollection] patched: FreeSkillSelect::CreateButtonData (HashSet.CopyTo)");
+            log.AppendLine("[RecollectionUnlock] patched: FreeSkillSelect::CreateButtonData (HashSet.CopyTo)");
         }
 
         // FreeSkillSelect.CreateButtonData: ステージ可用チェックを無効化
@@ -242,7 +242,7 @@ namespace COM3D2.AllRecollection.Patcher
             il.Remove(instrs[idx+2]); // brtrue
             // IL_0280: br IL_02ba は到達不能になるが残しても問題なし
 
-            log.AppendLine("[AllRecollection] patched: FreeSkillSelect::CreateButtonData (stage check bypass)");
+            log.AppendLine("[RecollectionUnlock] patched: FreeSkillSelect::CreateButtonData (stage check bypass)");
         }
 
         static TypeDefinition FindType(AssemblyDefinition assembly, string fullName)

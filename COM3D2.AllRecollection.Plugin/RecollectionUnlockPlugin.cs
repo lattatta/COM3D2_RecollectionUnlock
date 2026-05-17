@@ -12,9 +12,9 @@ using UnityInjector.Attributes;
 ///   ゲームがセーブするタイミング（日常シーンへの復帰後）には既にロールバック済みのため、
 ///   セーブデータに余分なスキル・性癖が書き込まれない。
 /// </summary>
-[PluginName("AllRecollection Plugin")]
+[PluginName("RecollectionUnlock Plugin")]
 [PluginVersion("1.1.0")]
-public class AllRecollectionPlugin : PluginBase
+public class RecollectionUnlockPlugin : PluginBase
 {
     // --- リフレクション（スキル用）
 

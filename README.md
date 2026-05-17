@@ -22,9 +22,9 @@
 ```
 COM3D2 (ゲームルート)
 ├── Sybaris/
-│   └── COM3D2.AllRecollection.Patcher.dll   ← ここに配置
+│   └── COM3D2.RecollectionUnlock.Patcher.dll   ← ここに配置
 └── Sybaris/UnityInjector/
-    └── COM3D2.AllRecollection.Plugin.dll      ← ここに配置
+    └── COM3D2.RecollectionUnlock.Plugin.dll      ← ここに配置
 ```
 
 配置後、ゲームを起動すれば有効になります。
@@ -68,7 +68,7 @@ COM3D2 (ゲームルート)
 ## 注意事項
 
 - DLCが未インストールのスキルは自動的に除外されます（暗転防止）
-- `Sybaris/AllRecollection.log` にパッチ適用ログが出力されます（動作確認用）
+- `Sybaris/RecollectionUnlock.log` にパッチ適用ログが出力されます（動作確認用）
 
 ---
 
@@ -77,8 +77,8 @@ COM3D2 (ゲームルート)
 以下の2ファイルを削除するだけです。MOD導入前の状態に戻ります。
 
 ```
-Sybaris/COM3D2.AllRecollection.Patcher.dll
-Sybaris/UnityInjector/COM3D2.AllRecollection.Plugin.dll
+Sybaris/COM3D2.RecollectionUnlock.Patcher.dll
+Sybaris/UnityInjector/COM3D2.RecollectionUnlock.Plugin.dll
 ```
 
 ---
@@ -92,7 +92,7 @@ Visual Studio 2022 の csc.exe を使用します。
 & "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\Roslyn\csc.exe" `
   /target:library /optimize+ /nologo /langversion:7.3 `
   /reference:"<ゲームルート>\Sybaris\Mono.Cecil.dll" `
-  /out:"<ゲームルート>\Sybaris\COM3D2.AllRecollection.Patcher.dll" `
+  /out:"<ゲームルート>\Sybaris\COM3D2.RecollectionUnlock.Patcher.dll" `
   "COM3D2.AllRecollection.Patcher\Patcher.cs"
 
 # プラグイン
@@ -102,7 +102,7 @@ Visual Studio 2022 の csc.exe を使用します。
   /reference:"<ゲームルート>\COM3D2x64_Data\Managed\Assembly-CSharp.dll" `
   /reference:"<ゲームルート>\COM3D2x64_Data\Managed\Assembly-CSharp-firstpass.dll" `
   /reference:"<ゲームルート>\COM3D2x64_Data\Managed\UnityEngine.dll" `
-  /out:"<ゲームルート>\Sybaris\UnityInjector\COM3D2.AllRecollection.Plugin.dll" `
+  /out:"<ゲームルート>\Sybaris\UnityInjector\COM3D2.RecollectionUnlock.Plugin.dll" `
   "COM3D2.AllRecollection.Plugin\AllRecollectionPlugin.cs"
 ```
 
