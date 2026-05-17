@@ -3,17 +3,10 @@ using System.Reflection;
 using UnityEngine;
 using UnityInjector;
 using UnityInjector.Attributes;
+using COM3D2.RecollectionUnlock.Patcher;
 
-/// <summary>
-/// 夜伽回想スキル解放プラグイン（ロールバック対応版）
-///
-/// セーブデータへの影響:
-///   SceneYotogi 入場時にスキルおよび性癖を一時追加し、退場時に元の状態に戻す。
-///   ゲームがセーブするタイミング（日常シーンへの復帰後）には既にロールバック済みのため、
-///   セーブデータに余分なスキル・性癖が書き込まれない。
-/// </summary>
 [PluginName("RecollectionUnlock Plugin")]
-[PluginVersion("1.1.0")]
+[PluginVersion("1.2.0")]
 public class RecollectionUnlockPlugin : PluginBase
 {
     // --- リフレクション（スキル用）
@@ -29,8 +22,8 @@ public class RecollectionUnlockPlugin : PluginBase
 
     // --- リフレクション（性癖用）
 
-    private static readonly MethodInfo    s_addPropensity  = GetStatusMethod("AddPropensity");
-    private static readonly MethodInfo    s_removeProp     = GetStatusMethod("RemovePropensity");
+    private static readonly MethodInfo    s_addPropensity   = GetStatusMethod("AddPropensity");
+    private static readonly MethodInfo    s_removeProp      = GetStatusMethod("RemovePropensity");
     private static readonly PropertyInfo  s_propensitysProp = GetStatusProp("propensitys");
     private static readonly int[]         s_allPropIds      = FindAllPropensityIds();
 
@@ -78,7 +71,6 @@ public class RecollectionUnlockPlugin : PluginBase
     {
         var t = GetStatusType();
         if (object.ReferenceEquals(t, null)) return null;
-        // GetMethod() はオーバーロード複数で AmbiguousMatchException になるため GetMethods() でループ
         foreach (var m in t.GetMethods(
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
             if (m.Name == name && m.GetParameters().Length == 1)
@@ -93,14 +85,12 @@ public class RecollectionUnlockPlugin : PluginBase
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
     }
 
-    // propensitys の ReadOnlyDictionary からキー（性癖ID）を収集
     static HashSet<int> ReadPropensityIds(object statusObj)
     {
         var result = new HashSet<int>();
         if (object.ReferenceEquals(s_propensitysProp, null)) return result;
         var dict = s_propensitysProp.GetValue(statusObj, null);
         if (object.ReferenceEquals(dict, null)) return result;
-        // IDictionary（非ジェネリック）にキャストして Keys を列挙
         var idict = dict as System.Collections.IDictionary;
         if (!object.ReferenceEquals(idict, null))
         {
@@ -108,7 +98,6 @@ public class RecollectionUnlockPlugin : PluginBase
                 try { result.Add((int)key); } catch { }
             return result;
         }
-        // フォールバック: リフレクションで Keys プロパティを取得
         var keysProp = dict.GetType().GetProperty("Keys",
             BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
         if (!object.ReferenceEquals(keysProp, null))
@@ -121,17 +110,12 @@ public class RecollectionUnlockPlugin : PluginBase
         return result;
     }
 
-    // 全性癖ID: Status クラスおよび MaidStatus.Propensity クラスから探索
     static int[] FindAllPropensityIds()
     {
         var bf = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
-
-        // 探索対象: Status 型 + MaidStatus.Propensity（名前空間内の別クラス）
         var targets = new List<System.Type>();
         var statusType = GetStatusType();
         if (!object.ReferenceEquals(statusType, null)) targets.Add(statusType);
-
-        // MaidStatus 名前空間内の Propensity クラス（あれば）
         foreach (string typeName in new string[] {
             "MaidStatus.Propensity",
             "MaidStatus.Propensity, Assembly-CSharp" })
@@ -139,17 +123,14 @@ public class RecollectionUnlockPlugin : PluginBase
             var t = System.Type.GetType(typeName);
             if (!object.ReferenceEquals(t, null)) { targets.Add(t); break; }
         }
-
         foreach (var target in targets)
         {
-            // ネスト型の静的フィールドを探索
             foreach (var nested in target.GetNestedTypes(bf | BindingFlags.Instance))
                 foreach (var f in nested.GetFields(bf))
                 {
                     var ids = TryExtractIntKeys(f.GetValue(null));
                     if (!object.ReferenceEquals(ids, null) && ids.Length > 0) return ids;
                 }
-            // 直接の静的フィールドを探索
             foreach (var f in target.GetFields(bf))
             {
                 var ids = TryExtractIntKeys(f.GetValue(null));
@@ -159,7 +140,6 @@ public class RecollectionUnlockPlugin : PluginBase
         return null;
     }
 
-    // IDictionary / IEnumerable から int キーを取り出す
     static int[] TryExtractIntKeys(object val)
     {
         if (object.ReferenceEquals(val, null)) return null;
@@ -174,15 +154,24 @@ public class RecollectionUnlockPlugin : PluginBase
         return null;
     }
 
+    // --- 回想モードフラグ（パッチャー DLL の静的フィールドを直接操作）
+
+    static void SetRecollectionMode(bool value)
+    {
+        RecollectionUnlockPatcher.IsRecollectionMode = value;
+        Debug.Log("[RecollectionUnlock] IsRecollectionMode = " + value);
+    }
+
     // --- セッション管理
 
-    // メイドインデックス → 入場時点でのスキルセット（ロールバック用）
     private Dictionary<int, HashSet<int>> originalsByMaid    = new Dictionary<int, HashSet<int>>();
-    // メイドインデックス → 入場時点で持っていた性癖IDセット（ロールバック用）
     private Dictionary<int, HashSet<int>> originalPropByMaid = new Dictionary<int, HashSet<int>>();
-    private bool sessionActive = false;
-    private bool pendingAdd    = false;
-    private int  waitFrames    = 0;
+    private bool   sessionActive         = false;
+    private bool   pendingAdd            = false;
+    private int    waitFrames            = 0;
+    private bool   enteredAsRecollection = false;  // 回想ルートで SceneYotogi に入ったか
+    private string prevScene1            = "";
+    private string prevScene2            = "";
 
     // --- Unity ライフサイクル
 
@@ -192,20 +181,41 @@ public class RecollectionUnlockPlugin : PluginBase
 
         if (scene == "SceneYotogi")
         {
-            originalsByMaid.Clear();
-            originalPropByMaid.Clear();
-            sessionActive = false;
-            pendingAdd    = true;
-            waitFrames    = 0;
+            bool isRecollection = (prevScene2 == "SceneFreeModeSelect");
+            Debug.Log("[RecollectionUnlock] SceneYotogi: prev2=\"" + prevScene2 +
+                      "\" isRecollection=" + isRecollection);
+
+            if (isRecollection)
+            {
+                enteredAsRecollection = true;
+                originalsByMaid.Clear();
+                originalPropByMaid.Clear();
+                sessionActive = false;
+                pendingAdd    = true;
+                waitFrames    = 0;
+                SetRecollectionMode(true);
+            }
         }
-        else if (sessionActive)
+        else
         {
-            RemoveAddedSkills();
-            RemoveAddedPropensities();
-            sessionActive = false;
-            originalsByMaid.Clear();
-            originalPropByMaid.Clear();
+            // SceneYotogi から抜けた（または他シーン遷移）
+            if (enteredAsRecollection)
+            {
+                enteredAsRecollection = false;
+                if (sessionActive)
+                {
+                    RemoveAddedSkills();
+                    RemoveAddedPropensities();
+                }
+                sessionActive = false;
+                originalsByMaid.Clear();
+                originalPropByMaid.Clear();
+                SetRecollectionMode(false);  // sessionActive の有無に関わらず必ず解除
+            }
         }
+
+        prevScene2 = prevScene1;
+        prevScene1 = scene;
     }
 
     public void Update()
@@ -239,21 +249,11 @@ public class RecollectionUnlockPlugin : PluginBase
             string replaceText = GetMaidReplaceText(maid);
             var skillSystem = maid.status.yotogiSkill;
 
-            // Step 1: 不正スキルをクリーンアップ
-            var toRemove = new List<int>();
-            foreach (int id in enabledIds)
-                if (skillSystem.Contains(id) && !SkillFile2Exists(fs, id, replaceText))
-                    toRemove.Add(id);
-            foreach (int id in toRemove)
-                skillSystem.Remove(id);
-
-            // Step 2: 元の状態を記録
             var originals = new HashSet<int>();
             foreach (int id in enabledIds)
                 if (skillSystem.Contains(id)) originals.Add(id);
             originalsByMaid[i] = originals;
 
-            // Step 3: file2 が存在するスキルを追加
             foreach (int id in enabledIds)
                 if (!skillSystem.Contains(id) && SkillFile2Exists(fs, id, replaceText))
                     skillSystem.Add(id);
@@ -302,12 +302,9 @@ public class RecollectionUnlockPlugin : PluginBase
             if (object.ReferenceEquals(maid, null)) continue;
 
             var statusObj = (object)maid.status;
-
-            // propensitys ディクショナリから現在の性癖IDを取得
             var originals = ReadPropensityIds(statusObj);
             originalPropByMaid[i] = originals;
 
-            // 未取得の性癖を追加
             foreach (int id in s_allPropIds)
                 if (!originals.Contains(id))
                     try { s_addPropensity.Invoke(statusObj, new object[] { id }); }
@@ -381,5 +378,4 @@ public class RecollectionUnlockPlugin : PluginBase
         catch { }
         return "A1";
     }
-
 }
