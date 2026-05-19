@@ -38,6 +38,10 @@ namespace COM3D2.RecollectionUnlock.Patcher
                 PatchYotogiSkillDataMethodConditional(assembly, "IsExecPersonal", flagRef, log);
                 PatchYotogiSkillDataMethodConditional(assembly, "IsExecMaid", flagRef, log);
 
+                // ── 夜伽未経験メイドのボタン無効化を解除（無条件）──
+                // playCountYotogi == 0 でも夜伽ボタンを有効にする
+                PatchYotogiButtonAlwaysEnabled(assembly, log);
+
                 // ── セーブ抑制（回想中はスキップ）──
                 PatchSuppressSave(assembly, flagRef, "Serialize", 2, log);
                 PatchSuppressSave(assembly, flagRef, "SerializeKasizukiOnly", 1, log);
@@ -142,6 +146,44 @@ namespace COM3D2.RecollectionUnlock.Patcher
             il.InsertBefore(origFirst, brfalse);
             il.InsertBefore(origFirst, ldc1);
             il.InsertBefore(origFirst, ret);
+        }
+
+        // ── 夜伽ボタン常時有効化 ────────────────────────────────────────
+
+        // SceneFreeModeSelectManager.Start 内の
+        // 「playCountYotogi == 0 なら夜伽ボタンを無効化」するコードを無効化する。
+        // brtrue（≠0 でスキップ）→ br（無条件スキップ）に差し替えることで、
+        // 夜伽未経験メイドでも回想から夜伽を選択できるようにする。
+        static void PatchYotogiButtonAlwaysEnabled(AssemblyDefinition assembly, StringBuilder log)
+        {
+            TypeDefinition type = FindType(assembly, "SceneFreeModeSelectManager");
+            if (type == null) throw new Exception("SceneFreeModeSelectManager not found");
+            MethodDefinition method = FindMethod(type, "Start");
+            if (method == null) throw new Exception("SceneFreeModeSelectManager::Start not found");
+
+            var il = method.Body.GetILProcessor();
+            var instructions = method.Body.Instructions;
+
+            for (int i = 0; i < instructions.Count - 1; i++)
+            {
+                var ins = instructions[i];
+                if (ins.OpCode != OpCodes.Callvirt) continue;
+                var mr = ins.Operand as MethodReference;
+                if (mr == null || mr.Name != "get_playCountYotogi") continue;
+
+                var next = instructions[i + 1];
+                if (next.OpCode != OpCodes.Brtrue && next.OpCode != OpCodes.Brtrue_S) continue;
+
+                var target = (Instruction)next.Operand;
+                // brtrue はスタックから int をポップしてジャンプするが、
+                // br はポップしないため pop を挿入してスタック整合性を保つ。
+                // 結果: get_playCountYotogi / pop / br → 常にスキップ
+                il.Replace(next, il.Create(OpCodes.Br, target));
+                il.InsertBefore(instructions[i + 1], il.Create(OpCodes.Pop));
+                log.AppendLine("[RecollectionUnlock] patched: SceneFreeModeSelectManager::Start (yotogi button always enabled)");
+                return;
+            }
+            throw new Exception("playCountYotogi pattern not found in SceneFreeModeSelectManager::Start");
         }
 
         // ── セーブ抑制（フラグ中はセーブをスキップ）─────────────────────
