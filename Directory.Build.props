@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project>
+  <PropertyGroup>
+    <!-- COM3D2のゲームインストール先。環境に合わせて変更してください -->
+    <GameRoot Condition="'$(GameRoot)' == ''">C:\KISS\COM3D2</GameRoot>
+    <Managed>$(GameRoot)\COM3D2x64_Data\Managed</Managed>
+    <Sybaris>$(GameRoot)\Sybaris</Sybaris>
+  </PropertyGroup>
+</Project>
