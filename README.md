@@ -78,26 +78,22 @@ Sybaris/UnityInjector/COM3D2.RecollectionUnlock.Plugin.dll
 
 ## ビルド方法
 
-Visual Studio 2022 の csc.exe を使用します。
+### 事前準備
+
+`Directory.Build.props` の `GameRoot` をゲームのインストール先に合わせて変更してください（デフォルト: `C:\KISS\COM3D2`）。
+
+### Visual Studio
+
+`COM3D2.RecollectionUnlock.sln` を開いてビルド（Release構成）。
+
+### コマンドライン
 
 ```powershell
-# パッチャー
-& "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\Roslyn\csc.exe" `
-  /target:library /optimize+ /nologo /langversion:7.3 `
-  /reference:"<ゲームルート>\Sybaris\Mono.Cecil.dll" `
-  /out:"<ゲームルート>\Sybaris\COM3D2.RecollectionUnlock.Patcher.dll" `
-  "COM3D2.AllRecollection.Patcher\Patcher.cs"
-
-# プラグイン
-& "C:\Program Files\Microsoft Visual Studio\2022\Community\MSBuild\Current\Bin\Roslyn\csc.exe" `
-  /target:library /optimize+ /nologo /langversion:7.3 `
-  /reference:"<ゲームルート>\Sybaris\UnityInjector.dll" `
-  /reference:"<ゲームルート>\COM3D2x64_Data\Managed\Assembly-CSharp.dll" `
-  /reference:"<ゲームルート>\COM3D2x64_Data\Managed\Assembly-CSharp-firstpass.dll" `
-  /reference:"<ゲームルート>\COM3D2x64_Data\Managed\UnityEngine.dll" `
-  /out:"<ゲームルート>\Sybaris\UnityInjector\COM3D2.RecollectionUnlock.Plugin.dll" `
-  "COM3D2.AllRecollection.Plugin\AllRecollectionPlugin.cs"
+& "C:\Program Files\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\MSBuild.exe" `
+  COM3D2.RecollectionUnlock.sln /p:Configuration=Release
 ```
+
+ビルド後、DLLは自動的にゲームフォルダへコピーされます。
 
 ---
 

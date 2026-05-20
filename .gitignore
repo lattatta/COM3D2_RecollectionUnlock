@@ -1,4 +1,6 @@
 */bin/
 */obj/
+.vs/
 dist/
 work_log.md
+release_notes_*.txt

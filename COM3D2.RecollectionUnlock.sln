@@ -1,0 +1,20 @@
+
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 18
+VisualStudioVersion = 18.0.0.0
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "COM3D2.RecollectionUnlock.Patcher", "COM3D2.AllRecollection.Patcher\COM3D2.RecollectionUnlock.Patcher.csproj", "{52558E16-77A3-4017-BADF-64071BD96289}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "COM3D2.RecollectionUnlock.Plugin", "COM3D2.AllRecollection.Plugin\COM3D2.RecollectionUnlock.Plugin.csproj", "{18839D35-40C9-475B-9B51-D262C435245E}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{52558E16-77A3-4017-BADF-64071BD96289}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{52558E16-77A3-4017-BADF-64071BD96289}.Release|Any CPU.Build.0 = Release|Any CPU
+		{18839D35-40C9-475B-9B51-D262C435245E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{18839D35-40C9-475B-9B51-D262C435245E}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal
