@@ -14,45 +14,99 @@ namespace COM3D2.RecollectionUnlock.Patcher
         // Assembly-CSharp のパッチ済みメソッドはここを直接参照する
         public static bool IsRecollectionMode = false;
 
+        // セーブ抑制パッチ（Serialize / SerializeKasizukiOnly）が両方適用できたか。
+        // false のときプラグインはスキル・性癖を一時付与しない。
+        public static bool SaveGuardApplied = false;
+
+        // ログに書く目印。プラグインはこの行の有無でもセーブ抑制の成否を確認する
+        // （パッチ時と実行時で static フィールドが共有されない環境への保険）
+        public const string SaveGuardOkMarker = "[RecollectionUnlock] save guard: OK";
+        public const string LogFileName       = "RecollectionUnlock.log";
+
         public static void Patch(AssemblyDefinition assembly)
         {
             string logPath = Path.Combine(
                 Path.GetDirectoryName(typeof(RecollectionUnlockPatcher).Assembly.Location),
-                "RecollectionUnlock.log");
+                LogFileName);
 
             StringBuilder log = new StringBuilder();
+            int failed = 0;
+
+            // パッチャー自身の IsRecollectionMode フィールドへの参照を取得
+            // （条件付きパッチはすべてこれに依存するため、失敗時は無条件パッチだけ適用する）
+            FieldReference flagRef = null;
             try
             {
-                // パッチャー自身の IsRecollectionMode フィールドへの参照を取得
-                FieldReference flagRef = GetFlagFieldRef(assembly);
+                flagRef = GetFlagFieldRef(assembly);
                 log.AppendLine("[RecollectionUnlock] flag field ref: " + flagRef.FullName);
-
-                // ── フリーモード専用コンテキスト（無条件 true）──
-                PatchSimple(assembly, "FreeModeItemEveryday", "IsEnabledFlag", log);
-                PatchIsFinishedReadingFile(assembly, log);
-                PatchSimple(assembly, "FreeModeItemVip", "get_is_enabled", log);
-                PatchSimple(assembly, "FreeModeItemLifeMode", "get_is_enabled", log);
-
-                // ── 通常夜伽でも呼ばれるメソッド（回想中だけ true）──
-                // 性格による制限（PersonalEventBlocker::IsEnabledYotodiSkill / Skill.Data::IsExecPersonal）は
-                // 解除しない。解除すると他性格用の同名スキルが一覧に並び、選択時にクラッシュするため（Issue #7）。
-                PatchYotogiSkillDataMethodConditional(assembly, "IsExecMaid", flagRef, log);
-
-                // ── 夜伽未経験メイドのボタン無効化を解除（無条件）──
-                // playCountYotogi == 0 でも夜伽ボタンを有効にする
-                PatchYotogiButtonAlwaysEnabled(assembly, log);
-
-                // ── セーブ抑制（回想中はスキップ）──
-                PatchSuppressSave(assembly, flagRef, "Serialize", 2, log);
-                PatchSuppressSave(assembly, flagRef, "SerializeKasizukiOnly", 1, log);
-
-                log.AppendLine("[RecollectionUnlock] 全パッチ完了");
             }
             catch (Exception e)
             {
-                log.AppendLine("[RecollectionUnlock] 失敗: " + e);
+                failed++;
+                log.AppendLine("[RecollectionUnlock] 失敗: flag field ref: " + e);
             }
-            File.WriteAllText(logPath, log.ToString());
+
+            // ── フリーモード専用コンテキスト（無条件 true）──
+            // パッチは個別に適用し、ゲーム更新で1つが失敗しても残りは適用する
+            failed += Run(log, "FreeModeItemEveryday::IsEnabledFlag",
+                () => PatchSimple(assembly, "FreeModeItemEveryday", "IsEnabledFlag", log));
+            failed += Run(log, "IsFinishedReadingFile",
+                () => PatchIsFinishedReadingFile(assembly, log));
+            failed += Run(log, "FreeModeItemVip::get_is_enabled",
+                () => PatchSimple(assembly, "FreeModeItemVip", "get_is_enabled", log));
+            failed += Run(log, "FreeModeItemLifeMode::get_is_enabled",
+                () => PatchSimple(assembly, "FreeModeItemLifeMode", "get_is_enabled", log));
+
+            // ── 夜伽未経験メイドのボタン無効化を解除（無条件）──
+            // playCountYotogi == 0 でも夜伽ボタンを有効にする
+            failed += Run(log, "SceneFreeModeSelectManager::Start",
+                () => PatchYotogiButtonAlwaysEnabled(assembly, log));
+
+            if (flagRef != null)
+            {
+                // ── 通常夜伽でも呼ばれるメソッド（回想中だけ true）──
+                // 性格による制限（PersonalEventBlocker::IsEnabledYotodiSkill / Skill.Data::IsExecPersonal）は
+                // 解除しない。解除すると他性格用の同名スキルが一覧に並び、選択時にクラッシュするため（Issue #7）。
+                failed += Run(log, "Yotogis.Skill/Data::IsExecMaid",
+                    () => PatchYotogiSkillDataMethodConditional(assembly, "IsExecMaid", flagRef, log));
+
+                // ── 互換メイド（CM3D2形式）の回想夜伽：関係・性経験の制限を回想中だけ解除 ──
+                failed += Run(log, "Yotogis.Skill/Old/Data::IsExecMaidForFreeMode",
+                    () => PatchOldSkillFreeModeConditional(assembly, flagRef, log));
+
+                // ── セーブ抑制（回想中はスキップ）──
+                int saveFailed = 0;
+                saveFailed += Run(log, "GameMain::Serialize",
+                    () => PatchSuppressSave(assembly, flagRef, "Serialize", 2, log));
+                saveFailed += Run(log, "GameMain::SerializeKasizukiOnly",
+                    () => PatchSuppressSave(assembly, flagRef, "SerializeKasizukiOnly", 1, log));
+                failed += saveFailed;
+                SaveGuardApplied = (saveFailed == 0);
+            }
+
+            log.AppendLine(SaveGuardApplied
+                ? SaveGuardOkMarker
+                : "[RecollectionUnlock] save guard: NG（回想夜伽でのスキル・性癖の一時付与は無効になります）");
+
+            log.AppendLine(failed == 0
+                ? "[RecollectionUnlock] 全パッチ完了"
+                : "[RecollectionUnlock] 完了（失敗 " + failed + " 件）");
+            try { File.WriteAllText(logPath, log.ToString()); } catch { }
+        }
+
+        // パッチ1件を実行し、失敗したらログに残して 1 を返す
+        static int Run(StringBuilder log, string name, Action action)
+        {
+            try
+            {
+                action();
+                return 0;
+            }
+            catch (Exception e)
+            {
+                log.AppendLine("[RecollectionUnlock] 失敗: " + name + ": " + e);
+                return 1;
+            }
         }
 
         // パッチャー自身の IsRecollectionMode フィールドを Assembly-CSharp にインポートして返す
@@ -137,6 +191,48 @@ namespace COM3D2.RecollectionUnlock.Patcher
             il.InsertBefore(origFirst, ret);
         }
 
+        // ── 互換メイドの回想夜伽スキル判定 ─────────────────────────────
+
+        // Yotogis.Skill/Old/Data::IsExecMaidForFreeMode は
+        //   if (!IsExecRelation(...) || !IsExecSeikeiken(...)) return false;
+        //   （夜伽クラスの DLC 有効チェック）
+        //   return true;
+        // という構造。回想中は関係・性経験のチェックだけを飛ばし、DLC チェックは残す。
+        // 先頭に「if (IsRecollectionMode) goto 性経験チェック成功時の分岐先;」を挿入する。
+        static void PatchOldSkillFreeModeConditional(AssemblyDefinition assembly, FieldReference flag,
+            StringBuilder log)
+        {
+            TypeDefinition yotogiSkill = FindType(assembly, "Yotogis.Skill");
+            if (yotogiSkill == null) throw new Exception("Yotogis.Skill not found");
+            TypeDefinition oldType = FindNested(yotogiSkill, "Old");
+            if (oldType == null) throw new Exception("Yotogis.Skill/Old not found");
+            TypeDefinition dataType = FindNested(oldType, "Data");
+            if (dataType == null) throw new Exception("Yotogis.Skill/Old/Data not found");
+            MethodDefinition method = FindMethod(dataType, "IsExecMaidForFreeMode");
+            if (method == null) throw new Exception("Yotogis.Skill/Old/Data::IsExecMaidForFreeMode not found");
+
+            // 「call IsExecSeikeiken」直後の brtrue の分岐先 = 関係・性経験チェックを通過した地点
+            var instructions = method.Body.Instructions;
+            Instruction passTarget = null;
+            for (int i = 0; i < instructions.Count - 1; i++)
+            {
+                var mr = instructions[i].Operand as MethodReference;
+                if (instructions[i].OpCode != OpCodes.Call || mr == null || mr.Name != "IsExecSeikeiken") continue;
+                var next = instructions[i + 1];
+                if (next.OpCode == OpCodes.Brtrue || next.OpCode == OpCodes.Brtrue_S)
+                    passTarget = (Instruction)next.Operand;
+                break;
+            }
+            if (passTarget == null)
+                throw new Exception("IsExecSeikeiken pattern not found in IsExecMaidForFreeMode");
+
+            var il        = method.Body.GetILProcessor();
+            var origFirst = instructions[0];
+            il.InsertBefore(origFirst, il.Create(OpCodes.Ldsfld, flag));
+            il.InsertBefore(origFirst, il.Create(OpCodes.Brtrue, passTarget));
+            log.AppendLine("[RecollectionUnlock] patched conditional: Yotogis.Skill/Old/Data::IsExecMaidForFreeMode");
+        }
+
         // ── 夜伽ボタン常時有効化 ────────────────────────────────────────
 
         // SceneFreeModeSelectManager.Start 内の
@@ -211,6 +307,13 @@ namespace COM3D2.RecollectionUnlock.Patcher
         {
             foreach (TypeDefinition t in assembly.MainModule.Types)
                 if (t.FullName == fullName || t.Name == fullName) return t;
+            return null;
+        }
+
+        static TypeDefinition FindNested(TypeDefinition type, string name)
+        {
+            foreach (TypeDefinition t in type.NestedTypes)
+                if (t.Name == name) return t;
             return null;
         }
 
