@@ -1,158 +1,20 @@
 using System.Collections.Generic;
-using System.Reflection;
 using UnityEngine;
 using UnityInjector;
 using UnityInjector.Attributes;
 using COM3D2.RecollectionUnlock.Patcher;
 
 [PluginName("RecollectionUnlock Plugin")]
-[PluginVersion("1.2.2")]
+[PluginVersion("1.3.0")]
 public class RecollectionUnlockPlugin : PluginBase
 {
-    // --- リフレクション（スキル用）
+    const string SceneYotogi    = "SceneYotogi";
+    const string SceneYotogiOld = "SceneYotogiOld";  // 互換メイド（CM3D2形式）の夜伽
 
-    private static readonly FieldInfo s_enabledSkillIds = GetStaticField(
-        typeof(Yotogis.Skill), "enabledSkillIds");
-
-    private static readonly MethodInfo s_skillGet = GetStaticMethod(
-        typeof(Yotogis.Skill), "Get", new System.Type[] { typeof(int) });
-
-    private static readonly FieldInfo s_startCallFile2 = GetField_StartCallFile2();
-    private static readonly FieldInfo s_replaceText     = GetField_ReplaceText();
-
-    // --- リフレクション（性癖用）
-
-    private static readonly MethodInfo    s_addPropensity   = GetStatusMethod("AddPropensity");
-    private static readonly MethodInfo    s_removeProp      = GetStatusMethod("RemovePropensity");
-    private static readonly PropertyInfo  s_propensitysProp = GetStatusProp("propensitys");
-    private static readonly int[]         s_allPropIds      = FindAllPropensityIds();
-
-    // --- 静的ヘルパー（スキル用）
-
-    static FieldInfo GetStaticField(System.Type t, string name)
-    {
-        if (object.ReferenceEquals(t, null)) return null;
-        return t.GetField(name, BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
-    }
-    static MethodInfo GetStaticMethod(System.Type t, string name, System.Type[] args)
-    {
-        if (object.ReferenceEquals(t, null)) return null;
-        return t.GetMethod(name,
-            BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public,
-            null, args, null);
-    }
-    static FieldInfo GetField_StartCallFile2()
-    {
-        var dt = typeof(Yotogis.Skill).GetNestedType("Data",
-            BindingFlags.Public | BindingFlags.NonPublic);
-        if (object.ReferenceEquals(dt, null)) return null;
-        return dt.GetField("start_call_file2",
-            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-    }
-    static FieldInfo GetField_ReplaceText()
-    {
-        var dt = typeof(MaidStatus.Personal).GetNestedType("Data",
-            BindingFlags.Public | BindingFlags.NonPublic);
-        if (object.ReferenceEquals(dt, null)) return null;
-        return dt.GetField("replaceText",
-            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-    }
-
-    // --- 静的ヘルパー（性癖用）
-
-    static System.Type GetStatusType()
-    {
-        var prop = typeof(Maid).GetProperty("status",
-            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-        if (object.ReferenceEquals(prop, null)) return null;
-        return prop.PropertyType;
-    }
-    static MethodInfo GetStatusMethod(string name)
-    {
-        var t = GetStatusType();
-        if (object.ReferenceEquals(t, null)) return null;
-        foreach (var m in t.GetMethods(
-            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
-            if (m.Name == name && m.GetParameters().Length == 1)
-                return m;
-        return null;
-    }
-    static PropertyInfo GetStatusProp(string name)
-    {
-        var t = GetStatusType();
-        if (object.ReferenceEquals(t, null)) return null;
-        return t.GetProperty(name,
-            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-    }
-
-    static HashSet<int> ReadPropensityIds(object statusObj)
-    {
-        var result = new HashSet<int>();
-        if (object.ReferenceEquals(s_propensitysProp, null)) return result;
-        var dict = s_propensitysProp.GetValue(statusObj, null);
-        if (object.ReferenceEquals(dict, null)) return result;
-        var idict = dict as System.Collections.IDictionary;
-        if (!object.ReferenceEquals(idict, null))
-        {
-            foreach (object key in idict.Keys)
-                try { result.Add((int)key); } catch { }
-            return result;
-        }
-        var keysProp = dict.GetType().GetProperty("Keys",
-            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
-        if (!object.ReferenceEquals(keysProp, null))
-        {
-            var keys = keysProp.GetValue(dict, null) as System.Collections.IEnumerable;
-            if (!object.ReferenceEquals(keys, null))
-                foreach (object key in keys)
-                    try { result.Add((int)key); } catch { }
-        }
-        return result;
-    }
-
-    static int[] FindAllPropensityIds()
-    {
-        var bf = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
-        var targets = new List<System.Type>();
-        var statusType = GetStatusType();
-        if (!object.ReferenceEquals(statusType, null)) targets.Add(statusType);
-        foreach (string typeName in new string[] {
-            "MaidStatus.Propensity",
-            "MaidStatus.Propensity, Assembly-CSharp" })
-        {
-            var t = System.Type.GetType(typeName);
-            if (!object.ReferenceEquals(t, null)) { targets.Add(t); break; }
-        }
-        foreach (var target in targets)
-        {
-            foreach (var nested in target.GetNestedTypes(bf | BindingFlags.Instance))
-                foreach (var f in nested.GetFields(bf))
-                {
-                    var ids = TryExtractIntKeys(f.GetValue(null));
-                    if (!object.ReferenceEquals(ids, null) && ids.Length > 0) return ids;
-                }
-            foreach (var f in target.GetFields(bf))
-            {
-                var ids = TryExtractIntKeys(f.GetValue(null));
-                if (!object.ReferenceEquals(ids, null) && ids.Length > 0) return ids;
-            }
-        }
-        return null;
-    }
-
-    static int[] TryExtractIntKeys(object val)
-    {
-        if (object.ReferenceEquals(val, null)) return null;
-        var idict = val as System.Collections.IDictionary;
-        if (!object.ReferenceEquals(idict, null) && idict.Count > 0)
-        {
-            var list = new List<int>();
-            foreach (object k in idict.Keys)
-                try { list.Add((int)k); } catch { break; }
-            if (list.Count > 0) return list.ToArray();
-        }
-        return null;
-    }
+    private static readonly System.Reflection.FieldInfo s_enabledSkillIds =
+        typeof(Yotogis.Skill).GetField("enabledSkillIds",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic |
+            System.Reflection.BindingFlags.Public);
 
     // --- 回想モードフラグ（パッチャー DLL の静的フィールドを直接操作）
 
@@ -163,13 +25,16 @@ public class RecollectionUnlockPlugin : PluginBase
     }
 
     // --- セッション管理
+    // 一時付与したものだけを記録し、退場時にそれだけを外す。
+    // キーはメイドの guid（スロット番号だとメイドの入れ替わりで別人のスキルを消してしまうため）。
 
-    private Dictionary<int, HashSet<int>> originalsByMaid    = new Dictionary<int, HashSet<int>>();
-    private Dictionary<int, HashSet<int>> originalPropByMaid = new Dictionary<int, HashSet<int>>();
-    private bool   sessionActive         = false;
+    private Dictionary<string, List<int>>  addedSkillsByMaid    = new Dictionary<string, List<int>>();
+    private Dictionary<string, List<int>>  addedOldSkillsByMaid = new Dictionary<string, List<int>>();
+    private Dictionary<string, List<int>>  addedPropByMaid      = new Dictionary<string, List<int>>();
     private bool   pendingAdd            = false;
+    private bool   pendingIsOld          = false;
     private int    waitFrames            = 0;
-    private bool   enteredAsRecollection = false;  // 回想ルートで SceneYotogi に入ったか
+    private bool   enteredAsRecollection = false;  // 回想ルートで夜伽シーンに入ったか
     private string prevScene1            = "";
     private string prevScene2            = "";
 
@@ -179,39 +44,30 @@ public class RecollectionUnlockPlugin : PluginBase
     {
         string scene = Application.loadedLevelName;
 
-        if (scene == "SceneYotogi")
+        if (scene == SceneYotogi || scene == SceneYotogiOld)
         {
             bool isRecollection = (prevScene2 == "SceneFreeModeSelect");
-            Debug.Log("[RecollectionUnlock] SceneYotogi: prev2=\"" + prevScene2 +
+            Debug.Log("[RecollectionUnlock] " + scene + ": prev2=\"" + prevScene2 +
                       "\" isRecollection=" + isRecollection);
 
             if (isRecollection)
             {
+                // 念のため前回分が残っていれば先に戻す
+                RollbackAll();
                 enteredAsRecollection = true;
-                originalsByMaid.Clear();
-                originalPropByMaid.Clear();
-                sessionActive = false;
                 pendingAdd    = true;
+                pendingIsOld  = (scene == SceneYotogiOld);
                 waitFrames    = 0;
                 SetRecollectionMode(true);
             }
         }
-        else
+        else if (enteredAsRecollection)
         {
-            // SceneYotogi から抜けた（または他シーン遷移）
-            if (enteredAsRecollection)
-            {
-                enteredAsRecollection = false;
-                if (sessionActive)
-                {
-                    RemoveAddedSkills();
-                    RemoveAddedPropensities();
-                }
-                sessionActive = false;
-                originalsByMaid.Clear();
-                originalPropByMaid.Clear();
-                SetRecollectionMode(false);  // sessionActive の有無に関わらず必ず解除
-            }
+            // 夜伽シーンから抜けた（または他シーン遷移）
+            enteredAsRecollection = false;
+            pendingAdd = false;
+            RollbackAll();
+            SetRecollectionMode(false);
         }
 
         prevScene2 = prevScene1;
@@ -224,66 +80,190 @@ public class RecollectionUnlockPlugin : PluginBase
         waitFrames++;
         if (waitFrames < 2) return;
         pendingAdd = false;
-        TryAddAllSkills();
-        TryAddAllPropensities();
+
+        // セーブ抑制パッチが無い状態では、一時付与したものがセーブに残る危険があるため付与しない
+        if (!IsSaveGuardApplied()) return;
+
+        if (pendingIsOld) Guard("互換スキル付与", TryAddAllOldSkills);
+        else              Guard("スキル付与", TryAddAllSkills);
+        Guard("性癖付与", TryAddAllPropensities);
     }
 
-    // --- スキル処理
+    // --- セーブ抑制パッチの適用確認
 
-    void TryAddAllSkills()
+    private static bool? s_saveGuardApplied;
+
+    // パッチャーの static フラグを優先し、false ならパッチャーが起動時に書いたログの目印で確認する
+    // （パッチ時と実行時でパッチャー DLL が別インスタンスとして読まれ、static が共有されない場合の保険）
+    static bool IsSaveGuardApplied()
     {
-        if (object.ReferenceEquals(s_enabledSkillIds, null)) return;
-        var enabledIds = s_enabledSkillIds.GetValue(null) as HashSet<int>;
-        if (object.ReferenceEquals(enabledIds, null) || enabledIds.Count == 0) return;
+        if (s_saveGuardApplied.HasValue) return s_saveGuardApplied.Value;
 
+        bool ok = RecollectionUnlockPatcher.SaveGuardApplied;
+        if (!ok)
+        {
+            try
+            {
+                string dir = System.IO.Path.GetDirectoryName(typeof(RecollectionUnlockPatcher).Assembly.Location);
+                string path = System.IO.Path.Combine(dir, RecollectionUnlockPatcher.LogFileName);
+                if (System.IO.File.Exists(path))
+                    foreach (string line in System.IO.File.ReadAllLines(path))
+                        if (line.Trim() == RecollectionUnlockPatcher.SaveGuardOkMarker) { ok = true; break; }
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogWarning("[RecollectionUnlock] パッチャーログの確認失敗: " + e.Message);
+            }
+        }
+
+        if (!ok)
+            Debug.LogError("[RecollectionUnlock] セーブ抑制パッチが適用されていないため、スキル・性癖の一時付与を無効にします。" +
+                           "Sybaris/RecollectionUnlock.log を確認してください。");
+        s_saveGuardApplied = ok;
+        return ok;
+    }
+
+    void RollbackAll()
+    {
+        Guard("スキル巻き戻し", RemoveAddedSkills);
+        Guard("性癖巻き戻し", RemoveAddedPropensities);
+        addedSkillsByMaid.Clear();
+        addedOldSkillsByMaid.Clear();
+        addedPropByMaid.Clear();
+    }
+
+    static void Guard(string name, System.Action action)
+    {
+        try { action(); }
+        catch (System.Exception e)
+        {
+            Debug.LogError("[RecollectionUnlock] " + name + " 失敗: " + e);
+        }
+    }
+
+    // --- 対象メイドの列挙
+
+    // 夜伽に参加しているメイド（アクティブスロット）
+    static List<Maid> GetActiveMaids()
+    {
+        var list = new List<Maid>();
         var cm = GameMain.Instance.CharacterMgr;
-        if (object.ReferenceEquals(cm, null)) return;
-
-        var fs = GameUty.FileSystem;
-
+        if (object.ReferenceEquals(cm, null)) return list;
         for (int i = 0; i < cm.GetMaidCount(); i++)
         {
             var maid = cm.GetMaid(i);
-            if (object.ReferenceEquals(maid, null)) continue;
+            if (maid != null && maid.status != null) list.Add(maid);
+        }
+        return list;
+    }
 
+    // guid からメイドを探す（スロットから外れていても見つけられるようストック全体を見る）
+    static Maid FindMaidByGuid(string guid)
+    {
+        var cm = GameMain.Instance.CharacterMgr;
+        if (object.ReferenceEquals(cm, null)) return null;
+        for (int i = 0; i < cm.GetStockMaidCount(); i++)
+        {
+            var maid = cm.GetStockMaid(i);
+            if (maid != null && maid.status != null && maid.status.guid == guid) return maid;
+        }
+        return null;
+    }
+
+    static List<int> GetOrCreate(Dictionary<string, List<int>> dic, string guid)
+    {
+        List<int> list;
+        if (!dic.TryGetValue(guid, out list))
+        {
+            list = new List<int>();
+            dic[guid] = list;
+        }
+        return list;
+    }
+
+    // --- スキル処理（通常の夜伽）
+
+    void TryAddAllSkills()
+    {
+        // enabledSkillIds は非公開フィールドのためリフレクションで取得する
+        var enabledIds = (s_enabledSkillIds == null ? null : s_enabledSkillIds.GetValue(null)) as HashSet<int>;
+        if (enabledIds == null || enabledIds.Count == 0) return;
+
+        var fs = GameUty.FileSystem;
+        int total = 0;
+
+        foreach (var maid in GetActiveMaids())
+        {
             string replaceText = GetMaidReplaceText(maid);
             var skillSystem = maid.status.yotogiSkill;
-
-            var originals = new HashSet<int>();
-            foreach (int id in enabledIds)
-                if (skillSystem.Contains(id)) originals.Add(id);
-            originalsByMaid[i] = originals;
+            var added = GetOrCreate(addedSkillsByMaid, maid.status.guid);
 
             foreach (int id in enabledIds)
-                if (!skillSystem.Contains(id)
-                    && IsSkillAllowedForPersonal(maid, id)
-                    && SkillFile2Exists(fs, id, replaceText))
-                    skillSystem.Add(id);
+            {
+                // Contains は新旧両方のスキルを見る（同じ ID の互換スキル所持時も追加しない）
+                if (skillSystem.Contains(id)) continue;
+                if (!IsSkillAllowedForPersonal(maid, id)) continue;
+                if (!SkillFile2Exists(fs, id, replaceText)) continue;
+                skillSystem.Add(id);
+                added.Add(id);
+                total++;
+            }
         }
+        Debug.Log("[RecollectionUnlock] スキル一時追加: " + total + " 件");
+    }
 
-        sessionActive = true;
+    // --- スキル処理（互換メイドの夜伽）
+
+    void TryAddAllOldSkills()
+    {
+        var lists = Yotogis.Skill.Old.skill_data_list;
+        if (lists == null) return;
+
+        // 互換夜伽のスクリプトは互換用ファイルシステムから読まれる
+        // （YotogiOldManager.Start が compatibilityMode=true にし、ScriptManager は FileSystemOld を使う）
+        var fs = GameUty.FileSystemOld;
+        int total = 0;
+
+        foreach (var maid in GetActiveMaids())
+        {
+            var skillSystem = maid.status.yotogiSkill;
+            var added = GetOrCreate(addedOldSkillsByMaid, maid.status.guid);
+
+            foreach (var dic in lists)
+            {
+                if (dic == null) continue;
+                foreach (var kv in dic)
+                {
+                    var data = kv.Value;
+                    if (data == null) continue;
+                    // 同じ ID の新スキルを持っている場合も追加しない
+                    // （Remove(int) は新旧両方から消すため、巻き戻しで新スキルまで消えるのを防ぐ）
+                    if (skillSystem.Contains(data.id)) continue;
+                    if (!OldSkillFile2Exists(fs, maid, data)) continue;
+                    skillSystem.Add(data);
+                    added.Add(data.id);
+                    total++;
+                }
+            }
+        }
+        Debug.Log("[RecollectionUnlock] 互換スキル一時追加: " + total + " 件");
     }
 
     void RemoveAddedSkills()
     {
-        if (object.ReferenceEquals(s_enabledSkillIds, null)) return;
-        var enabledIds = s_enabledSkillIds.GetValue(null) as HashSet<int>;
-        if (object.ReferenceEquals(enabledIds, null)) return;
+        RemoveSkills(addedSkillsByMaid);
+        RemoveSkills(addedOldSkillsByMaid);
+    }
 
-        var cm = GameMain.Instance.CharacterMgr;
-        if (object.ReferenceEquals(cm, null)) return;
-
-        for (int i = 0; i < cm.GetMaidCount(); i++)
+    static void RemoveSkills(Dictionary<string, List<int>> addedByMaid)
+    {
+        foreach (var kv in addedByMaid)
         {
-            var maid = cm.GetMaid(i);
-            if (object.ReferenceEquals(maid, null)) continue;
-
-            HashSet<int> originals;
-            if (!originalsByMaid.TryGetValue(i, out originals)) continue;
-
+            var maid = FindMaidByGuid(kv.Key);
+            if (maid == null) continue;
             var skillSystem = maid.status.yotogiSkill;
-            foreach (int id in enabledIds)
-                if (!originals.Contains(id) && skillSystem.Contains(id))
+            foreach (int id in kv.Value)
+                if (skillSystem.Contains(id))
                     skillSystem.Remove(id);
         }
     }
@@ -292,49 +272,37 @@ public class RecollectionUnlockPlugin : PluginBase
 
     void TryAddAllPropensities()
     {
-        if (object.ReferenceEquals(s_addPropensity, null)) return;
-        if (object.ReferenceEquals(s_allPropIds, null) || s_allPropIds.Length == 0) return;
+        // 性癖マスタは初回アクセス時に作られるため、付与のたびに取得する。
+        // 引数 true で有効な（DLC 所持済みの）性癖だけを対象にする。
+        var allProps = MaidStatus.Propensity.GetAllDatas(true);
+        if (allProps == null || allProps.Count == 0) return;
 
-        var cm = GameMain.Instance.CharacterMgr;
-        if (object.ReferenceEquals(cm, null)) return;
-
-        for (int i = 0; i < cm.GetMaidCount(); i++)
+        int total = 0;
+        foreach (var maid in GetActiveMaids())
         {
-            var maid = cm.GetMaid(i);
-            if (object.ReferenceEquals(maid, null)) continue;
-
-            var statusObj = (object)maid.status;
-            var originals = ReadPropensityIds(statusObj);
-            originalPropByMaid[i] = originals;
-
-            foreach (int id in s_allPropIds)
-                if (!originals.Contains(id))
-                    try { s_addPropensity.Invoke(statusObj, new object[] { id }); }
-                    catch { }
+            var status = maid.status;
+            var added  = GetOrCreate(addedPropByMaid, status.guid);
+            foreach (var prop in allProps)
+            {
+                if (prop == null || status.propensitys.ContainsKey(prop.id)) continue;
+                status.AddPropensity(prop.id);
+                added.Add(prop.id);
+                total++;
+            }
         }
+        Debug.Log("[RecollectionUnlock] 性癖一時付与: " + total + " 件");
     }
 
     void RemoveAddedPropensities()
     {
-        if (object.ReferenceEquals(s_removeProp, null)) return;
-        if (object.ReferenceEquals(s_allPropIds, null)) return;
-
-        var cm = GameMain.Instance.CharacterMgr;
-        if (object.ReferenceEquals(cm, null)) return;
-
-        for (int i = 0; i < cm.GetMaidCount(); i++)
+        foreach (var kv in addedPropByMaid)
         {
-            var maid = cm.GetMaid(i);
-            if (object.ReferenceEquals(maid, null)) continue;
-
-            HashSet<int> originals;
-            if (!originalPropByMaid.TryGetValue(i, out originals)) continue;
-
-            var statusObj = (object)maid.status;
-            foreach (int id in s_allPropIds)
-                if (!originals.Contains(id))
-                    try { s_removeProp.Invoke(statusObj, new object[] { id }); }
-                    catch { }
+            var maid = FindMaidByGuid(kv.Key);
+            if (maid == null) continue;
+            var status = maid.status;
+            foreach (int id in kv.Value)
+                if (status.propensitys.ContainsKey(id))
+                    status.RemovePropensity(id);
         }
     }
 
@@ -363,16 +331,14 @@ public class RecollectionUnlockPlugin : PluginBase
         }
     }
 
-    bool SkillFile2Exists(AFileSystemBase fs, int skillId, string replaceText)
+    static bool SkillFile2Exists(AFileSystemBase fs, int skillId, string replaceText)
     {
         if (object.ReferenceEquals(fs, null)) return true;
-        if (object.ReferenceEquals(s_skillGet, null)) return true;
-        if (object.ReferenceEquals(s_startCallFile2, null)) return true;
 
-        var skillData = s_skillGet.Invoke(null, new object[] { skillId });
+        var skillData = Yotogis.Skill.Get(skillId);
         if (object.ReferenceEquals(skillData, null)) return false;
 
-        var file2 = s_startCallFile2.GetValue(skillData) as string;
+        var file2 = skillData.start_call_file2;
         if (string.IsNullOrEmpty(file2)) return false;
 
         string resolved = file2
@@ -386,19 +352,48 @@ public class RecollectionUnlockPlugin : PluginBase
         return fs.IsExistentFile(resolved);
     }
 
-    string GetMaidReplaceText(Maid maid)
+    // 互換スキルの開始スクリプトがメイドの性格で存在するか。
+    // ゲーム本体は start_call_file / start_call_file2 のうち空でないものを呼ぶので、
+    // 空でないものがすべて存在し、かつ少なくとも1つあることを条件にする。
+    static bool OldSkillFile2Exists(AFileSystemBase fs, Maid maid, Yotogis.Skill.Old.Data data)
+    {
+        if (object.ReferenceEquals(fs, null)) return true;
+        int found = 0;
+        foreach (var file in new string[] { data.start_call_file, data.start_call_file2 })
+        {
+            if (string.IsNullOrEmpty(file)) continue;
+            if (!ScriptFileExists(fs, maid, file)) return false;
+            found++;
+        }
+        return found > 0;
+    }
+
+    // ゲーム本体と同じ ScriptManager.ReplacePersonal で性格置換して存在確認する。
+    // 1人版の ReplacePersonal(Maid, string) は ?1〜?4（サブメイドの性格）を含むと配列の範囲外を参照するため、
+    // 5人分の配列をメイド本人で埋めて渡す（新夜伽側と同じく本人の性格で代用する）。
+    static bool ScriptFileExists(AFileSystemBase fs, Maid maid, string file)
     {
         try
         {
-            if (!object.ReferenceEquals(s_replaceText, null))
-            {
-                var personal = maid.status.personal;
-                if (!object.ReferenceEquals(personal, null))
-                {
-                    var text = s_replaceText.GetValue(personal) as string;
-                    if (!string.IsNullOrEmpty(text)) return text;
-                }
-            }
+            var maids = new Maid[] { maid, maid, maid, maid, maid };
+            string resolved = ScriptManager.ReplacePersonal(maids, file);
+            if (string.IsNullOrEmpty(resolved)) return false;
+            return fs.IsExistentFile(resolved)
+                || (!resolved.EndsWith(".ks") && fs.IsExistentFile(resolved + ".ks"));
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    static string GetMaidReplaceText(Maid maid)
+    {
+        try
+        {
+            var personal = maid.status.personal;
+            if (!object.ReferenceEquals(personal, null) && !string.IsNullOrEmpty(personal.replaceText))
+                return personal.replaceText;
         }
         catch { }
         return "A1";
