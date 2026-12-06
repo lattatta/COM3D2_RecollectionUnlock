@@ -6,7 +6,7 @@ using UnityInjector.Attributes;
 using COM3D2.RecollectionUnlock.Patcher;
 
 [PluginName("RecollectionUnlock Plugin")]
-[PluginVersion("1.2.0")]
+[PluginVersion("1.2.2")]
 public class RecollectionUnlockPlugin : PluginBase
 {
     // --- リフレクション（スキル用）
@@ -255,7 +255,9 @@ public class RecollectionUnlockPlugin : PluginBase
             originalsByMaid[i] = originals;
 
             foreach (int id in enabledIds)
-                if (!skillSystem.Contains(id) && SkillFile2Exists(fs, id, replaceText))
+                if (!skillSystem.Contains(id)
+                    && IsSkillAllowedForPersonal(maid, id)
+                    && SkillFile2Exists(fs, id, replaceText))
                     skillSystem.Add(id);
         }
 
@@ -337,6 +339,29 @@ public class RecollectionUnlockPlugin : PluginBase
     }
 
     // --- ユーティリティ
+
+    // メイドの性格で実行可能なスキルかを判定する（ゲーム本来の性格チェック）。
+    // 性格ごとに同名・同ファイル名のスキルが存在するため、ファイル存在チェックだけでは
+    // 他性格用のスキルを除外できない（Issue #7）。
+    static bool IsSkillAllowedForPersonal(Maid maid, int skillId)
+    {
+        try
+        {
+            var personal = maid.status.personal;
+            if (object.ReferenceEquals(personal, null)) return false;
+
+            var skillData = Yotogis.Skill.Get(skillId);
+            if (object.ReferenceEquals(skillData, null)) return false;
+
+            return MaidStatus.PersonalEventBlocker.IsEnabledYotodiSkill(personal, skillId)
+                && skillData.IsExecPersonal(personal);
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogWarning("[RecollectionUnlock] 性格チェック失敗 skillId=" + skillId + ": " + e.Message);
+            return false;
+        }
+    }
 
     bool SkillFile2Exists(AFileSystemBase fs, int skillId, string replaceText)
     {

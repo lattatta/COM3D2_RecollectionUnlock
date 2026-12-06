@@ -34,8 +34,8 @@ namespace COM3D2.RecollectionUnlock.Patcher
                 PatchSimple(assembly, "FreeModeItemLifeMode", "get_is_enabled", log);
 
                 // ── 通常夜伽でも呼ばれるメソッド（回想中だけ true）──
-                PatchSimpleConditional(assembly, "PersonalEventBlocker", "IsEnabledYotodiSkill", flagRef, log);
-                PatchYotogiSkillDataMethodConditional(assembly, "IsExecPersonal", flagRef, log);
+                // 性格による制限（PersonalEventBlocker::IsEnabledYotodiSkill / Skill.Data::IsExecPersonal）は
+                // 解除しない。解除すると他性格用の同名スキルが一覧に並び、選択時にクラッシュするため（Issue #7）。
                 PatchYotogiSkillDataMethodConditional(assembly, "IsExecMaid", flagRef, log);
 
                 // ── 夜伽未経験メイドのボタン無効化を解除（無条件）──
@@ -103,17 +103,6 @@ namespace COM3D2.RecollectionUnlock.Patcher
         }
 
         // ── 条件付き return true（フラグ=true のときだけ、それ以外は元のロジック）──
-
-        static void PatchSimpleConditional(AssemblyDefinition assembly, string typeName, string methodName,
-            FieldReference flag, StringBuilder log)
-        {
-            TypeDefinition type = FindType(assembly, typeName);
-            if (type == null) throw new Exception(typeName + " not found");
-            MethodDefinition method = FindMethod(type, methodName);
-            if (method == null) throw new Exception(typeName + "::" + methodName + " not found");
-            PrependFlagReturnTrue(method, flag);
-            log.AppendLine("[RecollectionUnlock] patched conditional: " + typeName + "::" + methodName);
-        }
 
         static void PatchYotogiSkillDataMethodConditional(AssemblyDefinition assembly, string methodName,
             FieldReference flag, StringBuilder log)
