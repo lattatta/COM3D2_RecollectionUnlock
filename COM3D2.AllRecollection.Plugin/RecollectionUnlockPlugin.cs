@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using UnityEngine;
 using UnityInjector;
 using UnityInjector.Attributes;
@@ -17,11 +18,66 @@ public class RecollectionUnlockPlugin : PluginBase
             System.Reflection.BindingFlags.Public);
 
     // --- 回想モードフラグ（パッチャー DLL の静的フィールドを直接操作）
+    // パッチャー DLL が無い環境では、パッチャーの型に触れた時点で型の読み込みエラーになる。
+    // 触れるのは NoInlining のメソッドの中だけにし（呼び出し元の JIT で読み込みが起きないように）、呼び出し元で例外を受ける。
+
+    // パッチャーのアセンブリが読み込まれているか（Sybaris が読み込む）。読み込まれていなければ、型に触れずに済ませる。
+    // 見つかった結果だけを覚える（パッチャーが後から読み込まれる構成もありうるので、見つからなければ毎回確かめ直す）
+    private static bool s_patcherLoaded;
+    private static bool s_patcherMissingLogged;
+    static bool IsPatcherLoaded()
+    {
+        if (s_patcherLoaded) return true;
+        bool found = false;
+        try
+        {
+            foreach (var asm in System.AppDomain.CurrentDomain.GetAssemblies())
+                if (asm.GetName().Name == "COM3D2.RecollectionUnlock.Patcher") { found = true; break; }
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogWarning("[RecollectionUnlock] 読み込み済みアセンブリの確認失敗: " + e.Message);
+        }
+        if (!found && !s_patcherMissingLogged)
+        {
+            Debug.LogWarning("[RecollectionUnlock] パッチャー DLL が読み込まれていません。回想の解禁・セーブ抑制は動きません。");
+            s_patcherMissingLogged = true;
+        }
+        s_patcherLoaded = found;
+        return found;
+    }
 
     static void SetRecollectionMode(bool value)
     {
+        if (!IsPatcherLoaded()) return;
+        try
+        {
+            SetPatcherRecollectionMode(value);
+            Debug.Log("[RecollectionUnlock] IsRecollectionMode = " + value);
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogWarning("[RecollectionUnlock] パッチャーに回想モードを設定できません（パッチャー DLL が無い？）: " + e.Message);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static void SetPatcherRecollectionMode(bool value)
+    {
         RecollectionUnlockPatcher.IsRecollectionMode = value;
-        Debug.Log("[RecollectionUnlock] IsRecollectionMode = " + value);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static bool GetPatcherSaveGuardApplied()
+    {
+        return RecollectionUnlockPatcher.SaveGuardApplied;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static string GetPatcherLogPath()
+    {
+        string dir = System.IO.Path.GetDirectoryName(typeof(RecollectionUnlockPatcher).Assembly.Location);
+        return System.IO.Path.Combine(dir, RecollectionUnlockPatcher.LogFileName);
     }
 
     // --- セッション管理
@@ -38,11 +94,16 @@ public class RecollectionUnlockPlugin : PluginBase
     private string prevScene1            = "";
     private string prevScene2            = "";
 
+    // 飲み会話の回想（一般タブへの項目追加・再生中の BGM と好感度）
+    private readonly NomRecollection nomRecollection = new NomRecollection();
+
     // --- Unity ライフサイクル
 
     public void OnLevelWasLoaded(int level)
     {
         string scene = Application.loadedLevelName;
+
+        nomRecollection.OnLevelWasLoaded(scene);
 
         if (scene == SceneYotogi || scene == SceneYotogiOld)
         {
@@ -76,6 +137,8 @@ public class RecollectionUnlockPlugin : PluginBase
 
     public void Update()
     {
+        nomRecollection.Update();
+
         if (!pendingAdd) return;
         waitFrames++;
         if (waitFrames < 2) return;
@@ -99,16 +162,37 @@ public class RecollectionUnlockPlugin : PluginBase
     {
         if (s_saveGuardApplied.HasValue) return s_saveGuardApplied.Value;
 
-        bool ok = RecollectionUnlockPatcher.SaveGuardApplied;
-        if (!ok)
+        bool ok = false;
+        bool readable = IsPatcherLoaded();
+        if (readable)
         {
             try
             {
-                string dir = System.IO.Path.GetDirectoryName(typeof(RecollectionUnlockPatcher).Assembly.Location);
-                string path = System.IO.Path.Combine(dir, RecollectionUnlockPatcher.LogFileName);
-                if (System.IO.File.Exists(path))
-                    foreach (string line in System.IO.File.ReadAllLines(path))
-                        if (line.Trim() == RecollectionUnlockPatcher.SaveGuardOkMarker) { ok = true; break; }
+                ok = GetPatcherSaveGuardApplied();
+            }
+            catch (System.Exception e)
+            {
+                // パッチャーの型を読めない。ログの目印の確認もできないので未適用とする
+                Debug.LogWarning("[RecollectionUnlock] パッチャーの状態を読めません: " + e.Message);
+                readable = false;
+            }
+        }
+        if (!readable)
+        {
+            // パッチャーが後から読み込まれる構成に備え、ここでは結果を覚えない
+            Debug.LogError("[RecollectionUnlock] パッチャーの状態を読めないため、スキル・性癖の一時付与を無効にします。");
+            return false;
+        }
+        // ログの目印は前回の起動のものが残っていることがあるので、今回の起動で書かれたログだけを信じる
+        bool byLog = false;
+        string times;
+        bool fresh = IsPatcherLogFromThisRun(out times);
+        if (!ok && fresh)
+        {
+            try
+            {
+                foreach (string line in System.IO.File.ReadAllLines(GetPatcherLogPath()))
+                    if (line.Trim() == RecollectionUnlockPatcher.SaveGuardOkMarker) { ok = byLog = true; break; }
             }
             catch (System.Exception e)
             {
@@ -116,11 +200,72 @@ public class RecollectionUnlockPlugin : PluginBase
             }
         }
 
+        // 結果は覚えるので、このログは1回だけ出る
+        Debug.Log("[RecollectionUnlock] セーブ抑制パッチ: " +
+                  (ok ? "適用済み（" + (byLog ? "パッチャーログの目印" : "パッチャーのフラグ") + "で確認）" : "未適用") +
+                  " / " + times);
         if (!ok)
             Debug.LogError("[RecollectionUnlock] セーブ抑制パッチが適用されていないため、スキル・性癖の一時付与を無効にします。" +
                            "Sybaris/RecollectionUnlock.log を確認してください。");
         s_saveGuardApplied = ok;
         return ok;
+    }
+
+    // パッチャーは起動のたびに（ゲームのプロセスの中で、Assembly-CSharp を読み込むときに）ログを書き直す。
+    // ログの更新日時がプロセスの開始以降なら、今回の起動で書かれたもの。times は確認用のログの文
+    static bool IsPatcherLogFromThisRun(out string times)
+    {
+        const string Fmt = "yyyy-MM-dd HH:mm:ss";
+        string startText = "不明", logText = "不明";
+        bool fresh = false;
+        try
+        {
+            System.DateTime now = System.DateTime.UtcNow;
+            System.DateTime start;
+            string note = "";
+            try
+            {
+                start = GetProcessStartUtc();
+                // 取得に失敗したとき、例外ではなく 1601 年などを返す環境があっても、古いログを信じないように
+                if (start > now || start.Year < 2000) throw new System.Exception("開始時刻が正しくありません: " + start);
+            }
+            catch (System.Exception e)
+            {
+                // 取れないときは、Unity の起動からの経過時間で求める。パッチは Unity が時間を数え始めるより前に
+                // 行われるので、1分の余裕を見る（この推定では、約1分以内に終わった前回の起動のログを信じうる。仕様とする）
+                start = now.AddSeconds(-Time.realtimeSinceStartup - 60);
+                note  = "（推定。" + e.Message + "）";
+            }
+            startText = start.ToLocalTime().ToString(Fmt) + note;
+
+            string path = GetPatcherLogPath();
+            if (!System.IO.File.Exists(path)) logText = "なし";
+            else
+            {
+                System.DateTime written = System.IO.File.GetLastWriteTimeUtc(path);
+                logText = written.ToLocalTime().ToString(Fmt);
+                fresh = IsWrittenSince(written, start);
+            }
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogWarning("[RecollectionUnlock] パッチャーログの日時の確認失敗: " + e.Message);
+        }
+        times = "ログの更新 " + logText + "、ゲームの開始 " + startText + (fresh ? "（今回の起動のログ）" : "（今回の起動のログではない）");
+        return fresh;
+    }
+
+    // 更新日時の刻みが粗いファイルシステム（FAT は2秒）のために、2秒だけ余裕を見る
+    public static bool IsWrittenSince(System.DateTime writtenUtc, System.DateTime startUtc)
+    {
+        return writtenUtc >= startUtc.AddSeconds(-2);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    static System.DateTime GetProcessStartUtc()
+    {
+        using (var p = System.Diagnostics.Process.GetCurrentProcess())
+            return p.StartTime.ToUniversalTime();
     }
 
     void RollbackAll()
