@@ -6,7 +6,7 @@ using UnityInjector.Attributes;
 using COM3D2.RecollectionUnlock.Patcher;
 
 [PluginName("RecollectionUnlock Plugin")]
-[PluginVersion("1.3.0")]
+[PluginVersion("1.4.0")]
 public class RecollectionUnlockPlugin : PluginBase
 {
     const string SceneYotogi    = "SceneYotogi";
