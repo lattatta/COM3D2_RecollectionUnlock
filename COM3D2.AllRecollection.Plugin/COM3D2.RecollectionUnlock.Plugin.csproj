@@ -42,19 +42,26 @@
       <HintPath>$(Sybaris)\UnityInjector.dll</HintPath>
       <Private>false</Private>
     </Reference>
-    <Reference Include="COM3D2.RecollectionUnlock.Patcher">
-      <HintPath>$(Sybaris)\COM3D2.RecollectionUnlock.Patcher.dll</HintPath>
+  </ItemGroup>
+
+  <!-- ゲームフォルダに置いた DLL ではなく、一緒にビルドしたパッチャーを参照する（未配置の環境や /p:Deploy=false でもビルドできるように） -->
+  <ItemGroup>
+    <ProjectReference Include="..\COM3D2.AllRecollection.Patcher\COM3D2.RecollectionUnlock.Patcher.csproj">
+      <Project>{52558E16-77A3-4017-BADF-64071BD96289}</Project>
+      <Name>COM3D2.RecollectionUnlock.Patcher</Name>
       <Private>false</Private>
-    </Reference>
+    </ProjectReference>
   </ItemGroup>
 
   <ItemGroup>
     <Compile Include="RecollectionUnlockPlugin.cs" />
+    <Compile Include="NomRecollection.cs" />
   </ItemGroup>
 
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
 
-  <Target Name="AfterBuild">
+  <!-- /p:Deploy=false でビルドすると、ゲームフォルダへコピーしない -->
+  <Target Name="AfterBuild" Condition="'$(Deploy)' != 'false'">
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(Sybaris)\UnityInjector" />
   </Target>
 </Project>
