@@ -122,9 +122,10 @@ Sybaris/UnityInjector/COM3D2.RecollectionUnlock.Plugin.dll
 
 ## ライセンス
 
-本リポジトリのソースコードとドキュメントは [MIT License](LICENSE) です。  
-利用条件は LICENSE が優先し、「免責事項 作者」の記載は条件を追加するものではありません。  
-ゲーム本体やそのデータは対象外です。MODとしての利用には、別途下記の KISS の規約が適用されます。
+本リポジトリのソースコードとドキュメント、および配布している DLL は [MIT License](LICENSE) です。改変・再配布は自由です。  
+下記「免責事項 作者」は、MIT License に利用条件を追加するものではありません。  
+MIT License で許諾するのは、作者が権利を持つ部分だけです。ゲーム本体やそのデータ（ソース中に引用したゲームのスクリプトを含む）は対象外です。  
+MOD としての作成・利用・配布（改変版を含む）には、別途 [KISS の MOD 規約](https://kisskiss.tv/kiss/diary.php?no=558)が適用されます（MOD の販売などは認められていません）。
 
 ---
 
