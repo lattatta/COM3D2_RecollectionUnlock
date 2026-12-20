@@ -9,15 +9,18 @@
 
 ## 必要環境
 
-- カスタムオーダーメイド3D2（COM3D2）本体
-- [Sybaris](https://seesaawiki.jp/com3d2_kaizou_info/d/%a5%d7%a5%e9%a5%b0%a5%a4%a5%f3)
+次のどちらか。
 
+- カスタムオーダーメイド3D2（COM3D2）本体と [Sybaris](https://seesaawiki.jp/com3d2_kaizou_info/d/%a5%d7%a5%e9%a5%b0%a5%a4%a5%f3)
+- カスタムオーダーメイド3D2.5（COM3D2.5）本体と BepInEx 5、BepInEx.UnityInjectorLoader（v1.5.0 以降の本MODが必要）
 
 ---
 
 ## インストール
 
-以下のファイルをゲームインストールフォルダに配置してください。
+以下のファイルをゲームインストールフォルダに配置してください。**COM3D2 と COM3D2.5 では配置先が違います**（DLL は共通です）。
+
+### COM3D2（Sybaris）
 
 ```
 COM3D2 (ゲームルート)
@@ -26,6 +29,20 @@ COM3D2 (ゲームルート)
 └── Sybaris/UnityInjector/
     └── COM3D2.RecollectionUnlock.Plugin.dll    ← ここに配置
 ```
+
+### COM3D2.5（BepInEx）
+
+```
+COM3D2_5 (ゲームルート)
+├── BepInEx/patchers/
+│   └── COM3D2.RecollectionUnlock.Patcher.dll   ← ここに配置
+└── UnityInjector/
+    └── COM3D2.RecollectionUnlock.Plugin.dll    ← ここに配置
+```
+
+- Plugin の配置先は `BepInEx/config/org.bepinex.plugins.unityinjectorloader.cfg` の `UnityInjector` の値です。`Sybaris\UnityInjector` などに変えている場合は、そのフォルダに置いてください。
+- Patcher を `Sybaris/` に置いても、BepInEx だけの環境では読み込まれません。BepInEx の SybarisLoader を入れている場合も、Patcher は `Sybaris/` と `BepInEx/patchers/` の両方には置かないでください。
+- 正しく読み込まれると、`BepInEx/patchers/RecollectionUnlock.log` ができ、最後の行が「全パッチ完了」になります。
 
 配置後、ゲームを起動すれば有効になります。
 
@@ -41,10 +58,10 @@ COM3D2 (ゲームルート)
 
 | 対象 | 効果 |
 |------|------|
-| フリーモード「ストーリー」「日常」 | 閲覧済みフラグなしで再生可能 |
+| フリーモード「ストーリー」「日常」 | 閲覧済みフラグなしで再生可能（COM3D2.5 では、ゲーム本来の新旧ボディの条件は残ります） |
 | フリーモード「プライベートモード」 | KAGスクリプト通過記録なしで再生可能 |
 | フリーモード「Hイベント」 | 夜伽実績なしで再生可能 |
-| フリーモード「ライフモード」 | 実行回数なしで再生可能 |
+| フリーモード「ライフモード」 | 実行回数なしで再生可能（COM3D2.5 では、必要な性格のメイドと新旧ボディの条件は残ります） |
 | 夜伽スキル（メイドステータス制限） | 回想中のみ、関係値・クラス等の制限を解除 |
 | 夜伽スキル（旧作モード） | 回想中のみ、関係値・性経験の制限を解除 |
 
@@ -93,8 +110,13 @@ COM3D2 (ゲームルート)
 以下のファイルを削除する。
 
 ```
+COM3D2:
 Sybaris/COM3D2.RecollectionUnlock.Patcher.dll
 Sybaris/UnityInjector/COM3D2.RecollectionUnlock.Plugin.dll
+
+COM3D2.5:
+BepInEx/patchers/COM3D2.RecollectionUnlock.Patcher.dll
+UnityInjector/COM3D2.RecollectionUnlock.Plugin.dll
 ```
 
 ---

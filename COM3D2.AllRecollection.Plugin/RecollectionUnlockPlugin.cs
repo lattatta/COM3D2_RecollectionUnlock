@@ -6,7 +6,7 @@ using UnityInjector.Attributes;
 using COM3D2.RecollectionUnlock.Patcher;
 
 [PluginName("RecollectionUnlock Plugin")]
-[PluginVersion("1.4.0")]
+[PluginVersion("1.5.0")]
 public class RecollectionUnlockPlugin : PluginBase
 {
     const string SceneYotogi    = "SceneYotogi";
@@ -21,7 +21,7 @@ public class RecollectionUnlockPlugin : PluginBase
     // パッチャー DLL が無い環境では、パッチャーの型に触れた時点で型の読み込みエラーになる。
     // 触れるのは NoInlining のメソッドの中だけにし（呼び出し元の JIT で読み込みが起きないように）、呼び出し元で例外を受ける。
 
-    // パッチャーのアセンブリが読み込まれているか（Sybaris が読み込む）。読み込まれていなければ、型に触れずに済ませる。
+    // パッチャーのアセンブリが読み込まれているか（Sybaris か BepInEx が読み込む）。読み込まれていなければ、型に触れずに済ませる。
     // 見つかった結果だけを覚える（パッチャーが後から読み込まれる構成もありうるので、見つからなければ毎回確かめ直す）
     private static bool s_patcherLoaded;
     private static bool s_patcherMissingLogged;
@@ -98,6 +98,13 @@ public class RecollectionUnlockPlugin : PluginBase
     private readonly NomRecollection nomRecollection = new NomRecollection();
 
     // --- Unity ライフサイクル
+
+    public void Awake()
+    {
+        // COM3D2.5 の BepInEx.UnityInjectorLoader は、プラグインを載せた GameObject をシーン切り替えから保護しない。
+        // 呼ばないと、ロゴ画面を抜けた時点でこのプラグインが破棄される（Sybaris では保護済みで、重ねて呼んでも害は無い）
+        DontDestroyOnLoad(gameObject);
+    }
 
     public void OnLevelWasLoaded(int level)
     {
@@ -206,7 +213,7 @@ public class RecollectionUnlockPlugin : PluginBase
                   " / " + times);
         if (!ok)
             Debug.LogError("[RecollectionUnlock] セーブ抑制パッチが適用されていないため、スキル・性癖の一時付与を無効にします。" +
-                           "Sybaris/RecollectionUnlock.log を確認してください。");
+                           "パッチャー DLL と同じフォルダの RecollectionUnlock.log を確認してください。");
         s_saveGuardApplied = ok;
         return ok;
     }

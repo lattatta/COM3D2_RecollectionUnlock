@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using Mono.Cecil;
@@ -8,7 +9,11 @@ namespace COM3D2.RecollectionUnlock.Patcher
 {
     public static class RecollectionUnlockPatcher
     {
+        // 対象の DLL。Sybaris はこのフィールドを、BepInEx（COM3D2.5）は下の TargetDLLs プロパティを見る
         public static readonly string[] TargetAssemblyNames = { "Assembly-CSharp.dll" };
+
+        // BepInEx はこのプロパティ（型は IEnumerable<string>）が無いとパッチャーとして読み込まない
+        public static IEnumerable<string> TargetDLLs { get { return TargetAssemblyNames; } }
 
         // プラグインが設定するフラグ（回想モード中 = true）
         // Assembly-CSharp のパッチ済みメソッドはここを直接参照する
@@ -55,7 +60,7 @@ namespace COM3D2.RecollectionUnlock.Patcher
             failed += Run(log, "FreeModeItemVip::get_is_enabled",
                 () => PatchSimple(assembly, "FreeModeItemVip", "get_is_enabled", log));
             failed += Run(log, "FreeModeItemLifeMode::get_is_enabled",
-                () => PatchSimple(assembly, "FreeModeItemLifeMode", "get_is_enabled", log));
+                () => PatchLifeModeIsEnabled(assembly, log));
 
             // ── 夜伽未経験メイドのボタン無効化を解除（無条件）──
             // playCountYotogi == 0 でも夜伽ボタンを有効にする
@@ -136,6 +141,33 @@ namespace COM3D2.RecollectionUnlock.Patcher
             if (method == null) throw new Exception(typeName + "::" + methodName + " not found");
             ReturnTrue(method);
             log.AppendLine("[RecollectionUnlock] patched: " + typeName + "::" + methodName);
+        }
+
+        // COM3D2.5 の is_enabled は、実行回数のほかに新旧ボディの条件も見る。無条件に true にすると、
+        // ボディの合わないメイドで再生できてしまうので、実行回数の判定だけを常に通す（性格のメイドがいるかの判定も残る）。
+        // COM3D2（2.x）は従来どおり、全体を true にする。
+        static void PatchLifeModeIsEnabled(AssemblyDefinition assembly, StringBuilder log)
+        {
+            TypeDefinition type = FindType(assembly, "FreeModeItemLifeMode");
+            if (type == null || FindMethod(type, "IsCorrectMaidPersonal") == null)  // 2.5 だけにあるメソッド
+            {
+                PatchSimple(assembly, "FreeModeItemLifeMode", "get_is_enabled", log);
+                return;
+            }
+            MethodDefinition method = FindMethod(type, "get_is_enabled");
+            if (method == null) throw new Exception("FreeModeItemLifeMode::get_is_enabled not found");
+            foreach (Instruction ins in method.Body.Instructions)
+            {
+                var mr = ins.Operand as MethodReference;
+                if (mr == null || mr.Name != "GetScenarioExecuteCount") continue;
+                // 戻り値（実行回数）を捨てて 1 に置き換える
+                var il = method.Body.GetILProcessor();
+                il.InsertAfter(ins, il.Create(OpCodes.Ldc_I4_1));
+                il.InsertAfter(ins, il.Create(OpCodes.Pop));
+                log.AppendLine("[RecollectionUnlock] patched: FreeModeItemLifeMode::get_is_enabled (execute count only)");
+                return;
+            }
+            throw new Exception("GetScenarioExecuteCount not found in FreeModeItemLifeMode::get_is_enabled");
         }
 
         static void PatchIsFinishedReadingFile(AssemblyDefinition assembly, StringBuilder log)
