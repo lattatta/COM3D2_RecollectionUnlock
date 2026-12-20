@@ -638,7 +638,7 @@ public class NomRecollection
             {
                 // BaseKagManager.TagMotionScript（maid 指定なし・wait なし）に相当する。時間差の予約（wait 指定）の
                 // 取り消しと、装備の読み込み待ちは、ここでは要らないので行わない
-                sm.LoadMotionScript(0, false, TheaterMotionFile, TheaterMotionLabel, string.Empty, string.Empty, false, true);
+                LoadTheaterMotion(sm);
                 if (sm.is_motion_all_prop_seq && sm.motion_all_prop_seq_maid != null)
                 {
                     sm.motion_all_prop_seq_maid.AllProcPropSeqStart();
@@ -672,6 +672,18 @@ public class NomRecollection
         Debug.Log("[RecollectionUnlock] 劇場の背景を用意しました" + (placeDone ? "" : "（place なし）")
                   + (beforePrelude ? "" : "（会話ファイルの命令のあと。モーション=" + motion + " 表情=" + face
                                           + " 目線=" + eye + " フェード=" + fade + "）"));
+    }
+
+    // ScriptManager.LoadMotionScript は COM3D2.5 で末尾に省略可能な引数が増えていて、直接呼ぶと片方のゲームでしか動かない。
+    // 実行時に探して呼び、9個目以降（どちらも既定値 false の bool）は false で埋める
+    static void LoadTheaterMotion(ScriptManager sm)
+    {
+        var method = typeof(ScriptManager).GetMethod("LoadMotionScript");
+        if (method == null) throw new Exception("ScriptManager.LoadMotionScript がありません");
+        var head = new object[] { 0, false, TheaterMotionFile, TheaterMotionLabel, string.Empty, string.Empty, false, true };
+        var args = new object[method.GetParameters().Length];
+        for (int i = 0; i < args.Length; i++) args[i] = i < head.Length ? head[i] : false;
+        method.Invoke(sm, args);
     }
 
     void EndSession()
@@ -759,7 +771,7 @@ public class NomRecollection
         if (!IsEverydayUnlockPatched())
         {
             Debug.Log("[RecollectionUnlock] 回想の解禁パッチ（FreeModeItemEveryday::IsEnabledFlag）が適用されていないため、" +
-                      "飲み会話の回想項目を追加しません（Sybaris/COM3D2.RecollectionUnlock.Patcher.dll を確認してください）");
+                      "飲み会話の回想項目を追加しません（COM3D2.RecollectionUnlock.Patcher.dll の配置を確認してください）");
             return;
         }
 
